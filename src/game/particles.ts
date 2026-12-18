@@ -39,18 +39,26 @@ export interface Spark {
 }
 
 export class Particles {
-  readonly points: THREE.Points;
-  private capacity: number;
+  private capacity = 0;
   private count = 0;
-  private data: Float32Array; // x y z vx vy vz life maxLife size r g b lift drag
-  private positions: Float32Array;
-  private colors: Float32Array;
-  private sizes: Float32Array;
+  private data = new Float32Array(0); // x y z vx vy vz life maxLife size r g b lift drag
+  private positions = new Float32Array(0);
+  private colors = new Float32Array(0);
+  private sizes = new Float32Array(0);
   private geometry = new THREE.BufferGeometry();
-  private material: THREE.ShaderMaterial;
+  private material = new THREE.ShaderMaterial({
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    uniforms: { uScale: { value: 600 } },
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+  });
+  readonly points = new THREE.Points(this.geometry, this.material);
   private static STRIDE = 14;
 
-  constructor(capacity: number) {
+  /** Make room for `capacity` sparks. Call once, before the first emit. */
+  reserve(capacity: number): this {
     this.capacity = capacity;
     this.data = new Float32Array(capacity * Particles.STRIDE);
     this.positions = new Float32Array(capacity * 3);
@@ -59,18 +67,10 @@ export class Particles {
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('aColor', new THREE.BufferAttribute(this.colors, 4).setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('aSize', new THREE.BufferAttribute(this.sizes, 1).setUsage(THREE.DynamicDrawUsage));
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
-      uniforms: { uScale: { value: 600 } },
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-    });
-    this.points = new THREE.Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
     this.geometry.setDrawRange(0, 0);
+    return this;
   }
 
   emit(s: Spark): void {

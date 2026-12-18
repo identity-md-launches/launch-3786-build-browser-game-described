@@ -54,3 +54,11 @@ Read [TEMPLATE_RULES.md](TEMPLATE_RULES.md) first. In short:
   looked up by a computed name, no `any`. TEMPLATE_RULES.md has the list.
 - The game is scored for quality on six lines (world, play, feel, sound,
   presentation, fit) and must reach the bar on every one.
+
+## BURROW: preview, rebuild and checks
+
+- Install: `npm install`. Preview while editing: `npm run dev`. Rebuild the static export: `npm run build`
+  (writes `dist/` with relative asset URLs). To preview the export itself: `npx vite preview`, or serve
+  `dist/` with any static file server.
+- Checks run for the current build, with results and limitations, are in [VALIDATION.md](VALIDATION.md); the
+  design record is [DESIGN.md](DESIGN.md).

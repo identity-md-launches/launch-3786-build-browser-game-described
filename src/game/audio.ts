@@ -3,7 +3,7 @@
 // the water rises, the gurgle of the flood, and an effect for every event.
 import type { Kit } from '../platform/kit/types';
 
-export type SoundName = 'dig' | 'clay' | 'root' | 'shore' | 'leak' | 'burst' | 'find' | 'home' | 'hurt' | 'growl' | 'splash' | 'gasp' | 'scurry' | 'win' | 'lose' | 'rock' | 'grub' | 'plug' | 'thunder' | 'tired' | 'gnaw' | 'call';
+export type SoundName = 'dig' | 'clay' | 'root' | 'shore' | 'leak' | 'burst' | 'find' | 'home' | 'hurt' | 'growl' | 'splash' | 'gasp' | 'scurry' | 'win' | 'lose' | 'rock' | 'grub' | 'plug' | 'thunder' | 'tired' | 'gnaw' | 'call' | 'step' | 'drip' | 'cheer';
 
 export interface SoundState {
   /** 0..1 how close the water is below the mole (1 = at the mole). */
@@ -81,6 +81,63 @@ export function createSound(kit: Kit): Sound {
 
   // A heartbeat that comes in when the badger is close.
   let beatIn = 0;
+
+  // Music: slow plucked notes on A minor pentatonic over the drone, through an echo.
+  // It drifts calmly on the title, quickens as the water climbs and in the cloudburst,
+  // and is muffled under water.
+  const musicFilter = ctx.createBiquadFilter();
+  musicFilter.type = 'lowpass';
+  musicFilter.frequency.value = 2400;
+  const musicGain = ctx.createGain();
+  musicGain.gain.value = 0.5;
+  const echo = ctx.createDelay(1);
+  echo.delayTime.value = 0.42;
+  const echoBack = ctx.createGain();
+  echoBack.gain.value = 0.38;
+  const echoTone = ctx.createBiquadFilter();
+  echoTone.type = 'lowpass';
+  echoTone.frequency.value = 1500;
+  musicFilter.connect(musicGain).connect(master);
+  musicFilter.connect(echo);
+  echo.connect(echoTone).connect(echoBack).connect(echo);
+  echoBack.connect(musicGain);
+  const SCALE: readonly number[] = [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25];
+  let step = 4;
+  let noteIn = 1;
+  let bar = 0;
+  const pluck = (at: number, freq: number, peak: number, decay: number) => {
+    for (const [type, mult, level] of [['triangle', 1, 1], ['sine', 2, 0.35]] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = freq * mult;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peak * level, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+      o.connect(g).connect(musicFilter);
+      o.start(at);
+      o.stop(at + decay + 0.05);
+    }
+  };
+  // Water dripping somewhere in the dark, left or right.
+  let dripIn = 2;
+  const drip = (at: number) => {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    const f = 900 + Math.random() * 900;
+    o.frequency.setValueAtTime(f, at);
+    o.frequency.exponentialRampToValueAtTime(f * 1.9, at + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.05, at + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = Math.random() * 1.6 - 0.8;
+    o.connect(g).connect(pan).connect(master);
+    pan.connect(echo);
+    o.start(at);
+    o.stop(at + 0.2);
+  };
 
   const env = (node: AudioNode, at: number, peak: number, attack: number, decay: number): GainNode => {
     const g = ctx.createGain();
@@ -205,6 +262,15 @@ export function createSound(kit: Kit): Sound {
         case 'win':
           [392, 494, 587, 784, 988].forEach((f, i) => tone(t + i * 0.13, 'triangle', f, 0.22, 0.9));
           break;
+        case 'step':
+          noise(t, 'lowpass', 380 + Math.random() * 160, 0.07, 0.06, 0.5);
+          break;
+        case 'drip':
+          drip(t);
+          break;
+        case 'cheer':
+          [659, 784, 988, 1319].forEach((f, i) => pluck(t + i * 0.08, f, 0.09, 0.8));
+          break;
         case 'lose':
           [294, 262, 220, 147].forEach((f, i) => tone(t + i * 0.22, 'sawtooth', f, 0.12, 0.6, 0.98));
           noise(t, 'lowpass', 600, 0.4, 1.5, 0.3);
@@ -222,6 +288,25 @@ export function createSound(kit: Kit): Sound {
       droneFilter.frequency.setTargetAtTime(s.under ? 160 : 220 + s.flood * 380 + s.danger * 300, t, 0.4);
       drones[2].gain.setTargetAtTime(s.flood * 0.6, t, 1);
       drones[3].gain.setTargetAtTime(s.danger * 0.4, t, 0.5);
+      // Music.
+      const tension = Math.min(1, s.flood * 0.7 + (s.storm ?? 0) * 0.6 + s.danger * 0.4);
+      musicFilter.frequency.setTargetAtTime(s.under ? 380 : 1800 + tension * 1600, t, 0.3);
+      musicGain.gain.setTargetAtTime(0.42 + tension * 0.2, t, 1);
+      noteIn -= dt;
+      if (noteIn <= 0) {
+        bar += 1;
+        const gap = 0.62 - tension * 0.3;
+        noteIn = gap * (Math.random() < 0.2 ? 2 : 1);
+        step = Math.max(0, Math.min(SCALE.length - 1, step + Math.round((Math.random() - 0.5) * 3.2)));
+        const accent = bar % 8 === 0;
+        pluck(t + 0.02, SCALE[step], accent ? 0.11 : 0.07, accent ? 2.2 : 1.3);
+        // Every fourth note a low root or fifth under it.
+        if (bar % 4 === 0) pluck(t + 0.02, bar % 16 === 0 ? 110 : bar % 8 === 0 ? 82.41 : 110, 0.09, 2.6);
+        // In the cloudburst a second voice answers an octave down.
+        if ((s.storm ?? 0) > 0.3 && Math.random() < 0.5) pluck(t + gap / 2, SCALE[Math.max(0, step - 2)] / 2, 0.06, 1);
+      }
+      dripIn -= dt;
+      if (dripIn <= 0) { dripIn = 1.2 + Math.random() * 3; if (s.surface < 0.8) drip(t); }
       if (s.danger > 0.25) {
         beatIn -= dt;
         if (beatIn <= 0) {

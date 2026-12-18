@@ -7,7 +7,7 @@ pause, settings and end screens, and the HUD pieces (objective, meters, counters
 
 ## Tokens
 
-### Theme (passed to the kit's screens, `src/game/index.ts:893`)
+### Theme (passed to the kit's screens, `src/game/index.ts:937`)
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ pause, settings and end screens, and the HUD pieces (objective, meters, counters
 Contrast, computed from the hex values with the WCAG formula (not measured on screen): ink on surface
 15.7:1, accent on surface 10.5:1.
 
-### Overlay marker colours (`src/game/overlay.ts`)
+### Overlay marker colours (`src/game/overlay.ts:15`)
 
 | Marker | Colour | Chip behind label |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ Contrast, computed from the hex values with the WCAG formula (not measured on sc
 Contrast of each against the opaque chip colour `#0e0a08`: 13.7:1, 15.1:1, 12.4:1 and about 16:1. The chip is
 partly transparent over the 3D view, so the rendered pairs vary.
 
-Action light (`index.ts:118`): one point light flares where something happens and fades over about 0.2 s:
+Action light (`index.ts:122`): one point light flares where something happens and fades over about 0.2 s:
 dig-through `#ffd8a0`, root `#ffc27a`, grub `#d8ff8a`, shore or plug `#ffb060`, family `#ffe08a`, bite `#ff3020`,
 wall burst `#6fd8ff`, scurry `#a8d8ff`. During the cloudburst a hemisphere light `#cfe0ff` gives lightning
 strikes (none with reduced motion).
@@ -55,8 +55,8 @@ below ground and to flood water `#0f3442` when the camera is under the water lin
 
 ## Components
 
-- **Title**: title "BURROW", tagline, a three-sentence briefing, one option (Difficulty: Steady rain /
-  Drizzle (gentle) / Cloudburst (hard)), and Play. The kit draws these from `gameDefinition`.
+- **Title**: title "BURROW", tagline, a three-sentence briefing, one option (Difficulty: Steady / Easy /
+  Hard; short labels so the three fit on one line at 390 wide), and Play. The kit draws these from `gameDefinition`.
 - **HUD (kit)**: the objective names the current task and the count ("Find Pip in the deep tunnels: 0 of 4
   safe", "Lead Bramble up into the hill: 1 of 4 safe", "Listen for your family: 2 of 4 safe"), prefixed
   "Cloudburst!" during the peak. Health, Breath and Strength meters; the Strength label becomes
@@ -73,8 +73,29 @@ below ground and to flood water `#0f3442` when the camera is under the water lin
   lines (time, family on the hill, cells dug, roots used as walls and plugs, grubs eaten, water line).
 - **3D scene**: an instanced block of soil cells (24 × 16 × 18) with a cut-away shader that opens a
   window between the camera and the mole. On top are the turf, trees, the grass hill with a lit den
-  and a beacon, rain, a flooded river on the near side, a rising water sheet, glowing fungus, the mole,
-  four family moles (only those who have called are shown), the badger, root plugs and glowing grub nests.
+  and a beacon, rain, swaying grass tufts on the banks, a flooded river on the near side, a rising
+  water sheet with running waves and drip ripples, dust hanging in the tunnel air, glowing fungus,
+  the mole, four family moles (only those who have called are shown), the badger, root plugs and
+  glowing grub nests. About 118,000 to 132,000 triangles by quality (counted in the headless run).
+
+## Materials, motion and sound (stage 3)
+
+| Thing | How it is made | Source |
+| --- | --- | --- |
+| Soil | canvas grain texture, also used as its bump map (`bumpScale` 2.2); per-cell tint | `terrain.ts`, `textures.ts` (`soilTexture`) |
+| Fur (moles, badger) | streaked canvas texture used as colour and bump map, tinted per animal | `textures.ts` (`furTexture`), `creatures.ts` (`furOf`) |
+| Bark, leaves | furrowed bark and blotched leaf canvases with bump; crowns are subdivided icosahedra | `textures.ts`, `terrain.ts` |
+| Flood | ripple texture, analytic waves (normals worked out with the height), ripple rings from drips and splashes | `terrain.ts`, `ambient.ts` |
+| Grass | instanced five-blade tufts, swayed in the vertex shader, faster in the storm | `terrain.ts` |
+| Air | dust motes in a box around the camera's focus, dim above ground | `ambient.ts` |
+| Storm | rain lines; in the cloudburst a jagged bolt and a hemisphere flash | `terrain.ts`, `ambient.ts`, `index.ts` |
+| Creatures | limbs swing, bodies breathe, snouts twitch in bursts, tails wag, heads turn to sniff when still; waiting family hop, family on the hill bounce (harder after a win) | `creatures.ts`, `index.ts` (`placeKin`) |
+| Sound bed | rain, soil rumble, flood gurgle, a drone, a generative pentatonic music line through an echo (quicker as the water rises, muffled under water), drips panned left and right | `audio.ts` |
+| Event sounds | dig, clay, rock, root, grub, shore, plug, leak, burst, find, call, home, hurt, growl, gnaw, splash, gasp, scurry, tired, thunder, footsteps, win, cheer, lose | `audio.ts` |
+
+Every event also answers with particles and the action light: a leak opening sprays droplets, a root
+gathered throws amber chips, a family member calling lights up where they wait, the badger fleeing the
+water splashes, a win fills the sky over the hill with sparks behind the end screen, a loss splashes.
 
 ## Responsive behaviour
 
@@ -87,4 +108,7 @@ below ground and to flood water `#0f3442` when the camera is under the water lin
 - Render targets (bloom composer) are sized from `renderer.getDrawingBufferSize()`. The pixel ratio is
   never set.
 - `kit.quality` scales the shadow map (off, 1024 or 2048), the rain drops (300, 700 or 1200), the
-  particle pool, the fungus count and the bloom pass (off on low).
+  particle pool, the fungus count, the grass tufts (500, 1300 or 2200), the tunnel dust motes (120, 260
+  or 420), the wave mesh of the flood (flat on low) and the bloom pass (off on low).
+- `kit.reducedMotion` turns off camera shake, the bite vignette, lightning flashes and the lightning bolt,
+  slows the tunnel dust and thins the victory sparks. The game's own text never moves.

@@ -13,13 +13,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { Game, GameDefinition, InputState, Kit, RunOptions } from '../platform/kit/types';
+import { buildAmbient } from './ambient';
 import { createSound } from './audio';
 import { Badger, type BadgerEvents } from './badger';
-import { animateBody, buildMole, type Body } from './creatures';
+import { animateBody, buildMole, useFur, type Body } from './creatures';
 import { BRACED, CLAY, D, DIG_TIME, FAMILY, FAMILY_NAMES, GH, GRUB, Grid, H, HILL, OPEN, PLUG, ROCK, ROOT, START, W, type Cell } from './grid';
 import { clearOverlay, drawOverlay, type Marker } from './overlay';
 import { Particles } from './particles';
 import { buildTerrain } from './terrain';
+import { furTexture } from './textures';
 
 const RADIUS = 0.27;
 const SPEED = 2.3;
@@ -90,9 +92,11 @@ function setup(kit: Kit): Game {
   scene.background = new THREE.Color(0x1b130d);
   const background = scene.background;
 
+  useFur(furTexture(kit));
   const grid = new Grid();
   const terrain = buildTerrain(kit, scene);
-  const particles = new Particles(kit.quality === 'low' ? 600 : 1500);
+  const ambient = buildAmbient(kit, scene);
+  const particles = new Particles().reserve(kit.quality === 'low' ? 600 : 1500);
   scene.add(particles.points);
   const sound = createSound(kit);
   const badger = new Badger();
@@ -179,6 +183,11 @@ function setup(kit: Kit): Game {
   let firstPlug = true;
   let grubHint: THREE.Vector3 | null = null;
   let grubScan = 0;
+  let stepIn = 0;
+  let sweatIn = 0;
+  /** Seconds of celebration left on the hill after a win, shown behind the end screen. */
+  let celebrate = 0;
+  let fizzIn = 0;
 
   const found = (): number => kin.filter((k) => k.state === 'following' || k.state === 'home').length;
   const safe = (): number => kin.filter((k) => k.state === 'home').length;
@@ -206,6 +215,8 @@ function setup(kit: Kit): Game {
     k.pos.set(at.x + 0.5, at.y + 0.25, at.z + 0.5);
     k.body.group.visible = true;
     sound.play('call');
+    particles.burst(k.pos.x, k.pos.y + 0.4, k.pos.z, 26, 1.6, 1.1, 0.14, 1.4, 1.1, 0.5, 1.5);
+    flash(0xffe08a, 6, k.pos.x, k.pos.y + 0.6, k.pos.z);
     say(`${k.name} is calling from down near the water. Go and get them.`, 4);
   };
   const homeCount = (): number => kin.filter((k) => k.state === 'home').length + (inDen ? 1 : 0);
@@ -224,6 +235,8 @@ function setup(kit: Kit): Game {
     const best = Math.max(Math.floor(score), Number(kit.store.get(key)) || 0);
     kit.store.set(key, best);
     sound.play(won ? 'win' : 'lose');
+    if (won) { sound.play('cheer'); celebrate = 12; }
+    else particles.burst(pos.x, pos.y + 0.2, pos.z, 40, 2.5, 1, 0.15, 0.5, 0.85, 1.2, 1);
     clearOverlay(kit);
     const minutes = Math.floor(time / 60);
     const seconds = Math.floor(time % 60);
@@ -279,7 +292,10 @@ function setup(kit: Kit): Game {
       particles.burst(x + 0.5, y + 0.5, z + 0.5, 4, 1.4, 0.4, 0.1, 0.9, 0.7, 0.4, -5);
       if (Math.hypot(x + 0.5 - pos.x, y + 0.5 - pos.y, z + 0.5 - pos.z) < 6) say('The badger is gnawing at your plug.', 2);
     },
-    fled() { say('The water drove the badger off. It will be back.', 4); score += Math.round(120 * pace); },
+    fled() {
+      particles.burst(badger.position.x, badger.position.y, badger.position.z, 30, 2.6, 0.8, 0.15, 0.5, 0.85, 1.2, -5);
+      ambient.ripple(badger.position.x, badger.position.z, 1.2);
+      say('The water drove the badger off. It will be back.', 4); score += Math.round(120 * pace); },
     back() { say('The badger is in the tunnels. Do not let it corner you.', 4); sound.play('growl'); },
   };
 
@@ -289,6 +305,8 @@ function setup(kit: Kit): Game {
     if (!wall || leaks.some((l) => l.x === wall.x && l.y === wall.y && l.z === wall.z)) return;
     leaks.push({ x: wall.x, y: wall.y, z: wall.z, age: 0, drip: 0 });
     sound.play('leak');
+    particles.burst(wall.x + 0.5, wall.y + 0.5, wall.z + 0.5, 20, 1.6, 0.8, 0.12, 0.45, 0.85, 1.2, -5);
+    flash(0x6fd8ff, 4, wall.x + 0.5, wall.y + 0.5, wall.z + 0.5);
     say(roots > 0 ? 'A wall is weeping water. Shore it up with a root.' : 'A wall is weeping water. Dig a root to shore it up.', 4);
   };
 
@@ -359,6 +377,7 @@ function setup(kit: Kit): Game {
         roots += 1;
         score += 15;
         sound.play('root');
+        particles.burst(x + 0.5, y + 0.5, z + 0.5, 18, 1.8, 0.7, 0.13, 1.2, 0.8, 0.4, 0.5);
         say(`Root gathered: ${roots} of ${ROOT_CAPACITY}.`, 2);
       } else say('Your arms are full of roots.', 2);
     }
@@ -464,6 +483,7 @@ function setup(kit: Kit): Game {
       }
     });
     leakMaterial.opacity = 0.55 + Math.sin(clock * 6) * 0.25;
+    ambient.update(dt, clock, focus, level, Math.min(1, surge / 5));
     kit.renderer.getDrawingBufferSize(viewSize);
     particles.update(dt, viewSize.y, camera.fov);
   };
@@ -471,6 +491,9 @@ function setup(kit: Kit): Game {
   const placeKin = (k: Kin, dt: number) => {
     const g = k.body.group;
     g.position.copy(k.pos);
+    // Waiting moles hop to be seen; moles on the hill bounce for joy.
+    if (k.state === 'waiting') g.position.y += Math.max(0, Math.sin(clock * 4.5 + k.order * 2)) ** 3 * 0.14;
+    else if (k.state === 'home') g.position.y += Math.abs(Math.sin(clock * (celebrate > 0 ? 7 : 2.5) + kin.indexOf(k) * 1.3)) * (celebrate > 0 ? 0.3 : 0.06);
     let turn = k.heading - g.rotation.y;
     while (turn > Math.PI) turn -= Math.PI * 2;
     while (turn < -Math.PI) turn += Math.PI * 2;
@@ -636,7 +659,7 @@ function setup(kit: Kit): Game {
       time = 0; score = 0; progress = 0; health = 1; breath = 1; level = 0.6;
       roots = 0; dug = 0; shored = 0; scurry = 0; scurryCharge = 1; digCell = -1;
       strength = 1; grubs = 0; plugs = 0; wasTired = false; surge = 0; surged = false; badgerWoken = false; firstPlug = true;
-      grubHint = null; grubScan = 0; pulseLevel = 0; bolt = 0; boltIn = 0;
+      grubHint = null; grubScan = 0; stepIn = 0; sweatIn = 0; celebrate = 0; pulseLevel = 0; bolt = 0; boltIn = 0;
       leakIn = 32 * tune.leakGap; hurt = 0; shake = 0; over = false; started = true; inDen = false; warned = 0; lastSaid = '';
       badger.reset(tune.badgerAt);
       badger.speed = 1.3 * tune.badgerSpeed;
@@ -726,12 +749,21 @@ function setup(kit: Kit): Game {
         if (trail.length > 400) { trail.shift(); trailShift += 1; }
       }
 
+      // Paws on the tunnel floor, and sweat when worn out.
+      stepIn -= dt * stride;
+      if (stepIn <= 0 && stride > 0.3 && digCell < 0) { stepIn = 0.17; sound.play('step'); }
+      sweatIn -= dt;
+      if (strength < TIRED && sweatIn <= 0) {
+        sweatIn = 0.5;
+        particles.emit({ x: pos.x + (Math.random() - 0.5) * 0.3, y: pos.y + 0.35, z: pos.z + (Math.random() - 0.5) * 0.3, vx: 0, vy: 0.6, vz: 0, life: 0.7, size: 0.07, r: 0.7, g: 0.85, b: 1, lift: -4 });
+      }
+
       // The flood.
       const rate = tune.flood + tune.accel * time + leaks.length * 0.008 + (surge > 0 ? 0.03 : 0);
       level = Math.min(H + 0.2, level + rate * dt);
       const under = pos.y + 0.15 < level;
-      if (under && !wasUnder) { sound.play('splash'); say('Under water! Get your head above it.', 2.5); }
-      if (!under && wasUnder) sound.play('gasp');
+      if (under && !wasUnder) { sound.play('splash'); ambient.ripple(pos.x, pos.z, 1); particles.burst(pos.x, level, pos.z, 16, 1.8, 0.5, 0.1, 0.55, 0.85, 1.2, -6); say('Under water! Get your head above it.', 2.5); }
+      if (!under && wasUnder) { sound.play('gasp'); ambient.ripple(pos.x, pos.z, 0.7); }
       wasUnder = under;
       if (under) {
         breath = Math.max(0, breath - dt / BREATH_SECONDS);
@@ -755,6 +787,7 @@ function setup(kit: Kit): Game {
         surge = SURGE_TIME;
         sound.play('thunder');
         bolt = kit.reducedMotion ? 0 : 3;
+        ambient.strike(bolt);
         boltIn = 4;
         spawnLeak();
         spawnLeak();
@@ -764,7 +797,7 @@ function setup(kit: Kit): Game {
       if (surge > 0) {
         surge -= dt;
         boltIn -= dt;
-        if (boltIn <= 0) { boltIn = 5 + Math.random() * 6; sound.play('thunder'); if (!kit.reducedMotion) bolt = 2 + Math.random() * 1.5; }
+        if (boltIn <= 0) { boltIn = 5 + Math.random() * 6; sound.play('thunder'); if (!kit.reducedMotion) { bolt = 2 + Math.random() * 1.5; ambient.strike(bolt); } }
         if (surge <= 0) say('The cloudburst eases. The water is still rising.', 3);
       }
 
@@ -850,6 +883,17 @@ function setup(kit: Kit): Game {
       atmosphere(dt);
       fog.density = 0.012;
       clearOverlay(kit);
+      if (celebrate > 0) {
+        // After a win: sparks rise over the hill, where the family bounces.
+        celebrate -= dt;
+        fizzIn -= dt;
+        if (fizzIn <= 0) {
+          fizzIn = kit.reducedMotion ? 0.6 : 0.25;
+          const hue = [[1.4, 1.1, 0.5], [1.2, 1.3, 0.6], [0.8, 1.2, 1.4]][Math.floor(Math.random() * 3)];
+          particles.burst(HILL.x + 0.5 + (Math.random() - 0.5) * 3, H + 3 + Math.random() * 2, HILL.z + 0.5 + (Math.random() - 0.5) * 3, 24, 2.2, 1.3, 0.16, hue[0], hue[1], hue[2], -1.2);
+        }
+        kin.forEach((k) => placeKin(k, dt));
+      }
       animateWorld(dt, 0);
       if (!started) kin.forEach((k) => placeKin(k, dt));
       sound.update(dt, { flood: 0.2, danger: 0, under: false, surface: 1 });
@@ -889,11 +933,11 @@ function setup(kit: Kit): Game {
 export const gameDefinition: GameDefinition = {
   title: 'BURROW',
   tagline: 'Dig your family up to the hill before the flood.',
-  briefing: 'Floodwater is rising through the tunnels. Dig to find the four moles of your family and lead all five up into the hill. Roots shore up weeping walls or plug a tunnel against the hunting badger; glowing grubs give back the strength digging takes.',
+  briefing: 'Floodwater is rising through the tunnels. Dig down to find the four moles of your family, then lead each one up into the hill before the water reaches them. Roots shore up weeping walls or plug a tunnel against the hunting badger; glowing grubs give back the strength digging takes.',
   theme: { accent: '#f2b766', ink: '#f4ead9', surface: '#17110c' },
   actions: { use: 'Shore or plug', dash: 'Scurry', jump: 'Dig up', secondary: 'Dig down', primary: 'Dig hard' },
   options: [
-    { id: 'rain', label: 'Difficulty', choices: [{ id: 'steady', label: 'Steady rain' }, { id: 'drizzle', label: 'Drizzle (gentle)' }, { id: 'storm', label: 'Cloudburst (hard)' }] },
+    { id: 'rain', label: 'Difficulty', choices: [{ id: 'steady', label: 'Steady' }, { id: 'drizzle', label: 'Easy' }, { id: 'storm', label: 'Hard' }] },
   ],
   setup,
 };

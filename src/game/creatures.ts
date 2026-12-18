@@ -7,11 +7,25 @@ export interface Body {
   limbs: THREE.Object3D[];
   /** Bobs with breathing. */
   body: THREE.Object3D;
+  /** Twitches while sniffing. */
+  nose: THREE.Object3D | null;
+  /** Wags. */
+  tail: THREE.Object3D | null;
+  /** Turns to sniff the air when standing still. */
+  head: THREE.Object3D | null;
+}
+
+/** The shared fur map (colour and bump), painted once by the game before any body is built. */
+let furMap: THREE.Texture | null = null;
+export function useFur(map: THREE.Texture): void { furMap = map; }
+
+function furOf(colour: number, roughness: number): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color: colour, roughness, map: furMap, bumpMap: furMap, bumpScale: 1.4 });
 }
 
 export function buildMole(fur: number, scale: number): Body {
   const group = new THREE.Group();
-  const furMaterial = new THREE.MeshStandardMaterial({ color: fur, roughness: 0.85 });
+  const furMaterial = furOf(fur, 0.85);
   const pink = new THREE.MeshStandardMaterial({ color: 0xf2a3a8, roughness: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.2 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), furMaterial);
@@ -22,12 +36,25 @@ export function buildMole(fur: number, scale: number): Body {
   head.position.set(0, 0.03, -0.36);
   head.scale.set(1, 0.9, 1.1);
   body.add(head);
+  // The snout and nose sit on one pivot so the whole snout can twitch.
+  const face = new THREE.Group();
+  face.position.set(0, -0.02, -0.5);
+  group.add(face);
   const snout = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.2, 10).rotateX(-Math.PI / 2), pink);
-  snout.position.set(0, -0.02, -0.56);
-  group.add(snout);
+  snout.position.set(0, 0, -0.06);
+  face.add(snout);
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), pink);
-  nose.position.set(0, -0.01, -0.66);
-  group.add(nose);
+  nose.position.set(0, 0.01, -0.16);
+  face.add(nose);
+  for (const side of [-1, 1]) {
+    // Whiskers.
+    for (let w = 0; w < 2; w += 1) {
+      const whisker = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.16, 3).rotateZ(Math.PI / 2), pink);
+      whisker.position.set(side * 0.09, -0.005 + w * 0.02, -0.08);
+      whisker.rotation.y = side * (0.35 + w * 0.2);
+      face.add(whisker);
+    }
+  }
   for (const side of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), dark);
     eye.position.set(side * 0.09, 0.08, -0.47);
@@ -60,14 +87,14 @@ export function buildMole(fur: number, scale: number): Body {
   tail.position.set(0, 0.0, 0.45);
   group.add(tail);
   group.scale.setScalar(scale);
-  return { group, limbs, body };
+  return { group, limbs, body, nose: face, tail, head };
 }
 
 export function buildBadger(): Body {
   const group = new THREE.Group();
-  const grey = new THREE.MeshStandardMaterial({ color: 0x5b5a58, roughness: 0.9 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.8 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.7 });
+  const grey = furOf(0x5b5a58, 0.9);
+  const black = furOf(0x202020, 0.8);
+  const white = furOf(0xe8e4dc, 0.7);
   const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0xff5a2a, emissive: 0xff3a10, emissiveIntensity: 2.5 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 12), grey);
   body.scale.set(1, 0.72, 1.5);
@@ -106,7 +133,10 @@ export function buildBadger(): Body {
     group.add(pivot);
     limbs.push(pivot);
   }
-  return { group, limbs, body };
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.3, 8).rotateX(Math.PI / 2 + 0.5), grey);
+  tail.position.set(0, 0.08, 0.66);
+  group.add(tail);
+  return { group, limbs, body, nose: snout, tail, head };
 }
 
 /** Swing the limbs and breathe. `stride` 0..1 is how fast it is going. */
@@ -116,4 +146,13 @@ export function animateBody(b: Body, time: number, stride: number, rate: number)
   });
   const breathe = 1 + Math.sin(time * 3) * 0.025;
   b.body.position.y = (breathe - 1) * 0.4;
+  const still = 1 - Math.min(1, stride);
+  // Sniffing comes in bursts: a quick twitch for a moment, then a pause.
+  const sniff = Math.max(0, Math.sin(time * 0.9)) * still + 0.25;
+  if (b.nose) {
+    b.nose.rotation.x = Math.sin(time * 26) * 0.08 * sniff;
+    b.nose.rotation.y = Math.sin(time * 1.7) * 0.12 * still;
+  }
+  if (b.tail) b.tail.rotation.y = Math.sin(time * (4 + stride * 10)) * (0.25 + stride * 0.2);
+  if (b.head) b.head.rotation.y = Math.sin(time * 0.8) * 0.3 * still;
 }
