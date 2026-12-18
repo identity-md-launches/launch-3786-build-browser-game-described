@@ -3,10 +3,10 @@
 // the camera and the mole so the tunnels can always be seen into.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
-import { D, GH, GRASS, Grid, H, HILL, OPEN, SKY, W } from './grid';
+import { D, GH, GRASS, GRUB, Grid, H, HILL, OPEN, SKY, W } from './grid';
 import { glowTexture, grassTexture, soilTexture, waterTexture } from './textures';
 
-const KIND_COLOUR: readonly number[] = [0x000000, 0x6f9a44, 0x5e4130, 0x80573a, 0xa8653f, 0x9a968a, 0x4d525c, 0xc09062, 0xe6c07e, 0x000000];
+const KIND_COLOUR: readonly number[] = [0x000000, 0x6f9a44, 0x5e4130, 0x80573a, 0xa8653f, 0x9a968a, 0x4d525c, 0xc09062, 0xe6c07e, 0x000000, 0xb07a40, 0xffe9a8];
 
 interface CutUniforms {
   uEye: { value: THREE.Vector3 };
@@ -81,7 +81,7 @@ export function buildTerrain(kit: Kit, scene: THREE.Scene): Terrain {
     const s = 1 - wear * 0.28;
     matrix.makeScale(s, s, s).setPosition(x + 0.5, y + 0.5, z + 0.5);
     soil.setMatrixAt(i, matrix);
-    colour.setHex(KIND_COLOUR[kind]).multiplyScalar(jitter[i] * (kind === GRASS ? 1 : 0.85 + (y / H) * 0.25));
+    colour.setHex(KIND_COLOUR[kind]).multiplyScalar(jitter[i] * (kind === GRASS ? 1 : kind === GRUB ? 2.1 : 0.85 + (y / H) * 0.25));
     if (wear > 0) colour.lerp(new THREE.Color(0x3a281c), wear * 0.5);
     soil.setColorAt(i, colour);
   };

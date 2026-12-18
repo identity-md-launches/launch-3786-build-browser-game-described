@@ -1,84 +1,92 @@
-# BURROW: validation record (stage 1, world and core loop)
+# BURROW: validation record (stage 2, depth)
 
 ## Scope and assumptions
 
-- Delivered: the game in `src/game` (TypeScript, plus `items.json`, still `{ "items": [] }`), the
-  production export in `dist/` (built with `npm run build`; relative `./assets/` URLs from the
-  protected `vite.config.mjs`, which sets `base: './'`), `DESIGN.md` and this file.
-- The game rules allow changes only under `src/game`. `index.html`, `README.md`, `package.json`,
-  `src/platform/**` and the other platform files are untouched. `dist/` is listed in `.gitignore`, so it
-  was force-added. The ignore file is unchanged.
-- Install, preview and rebuild are covered in the existing README: `npm install`, `npm run dev`
-  (preview) and `npm run build` (rebuilds `dist/`). To preview the export itself, serve `dist/` with
-  any static file server.
+- Delivered: the game in `src/game` (TypeScript; `items.json` is still `{ "items": [] }`), the
+  production export in `dist/` (built with `npm run build`; the protected `vite.config.mjs` sets `base: './'`,
+  so asset URLs are relative `./assets/...`), `DESIGN.md` and this file.
+- Only `src/game` was changed among source files. `index.html`, `README.md`, `package.json`, the lockfile,
+  `src/platform/**` and the other platform files are untouched. `dist/` is listed in `.gitignore`, so it is
+  force-added. The ignore file is unchanged.
+- Install, preview and rebuild steps are in the existing README: `npm install`, `npm run dev` (preview) and
+  `npm run build` (rebuilds `dist/`). To preview the export itself, serve `dist/` with any static file server,
+  for example `npx vite preview`.
 
-## How a run plays
+## What stage 2 adds
 
-You start deep in the soil. Push into soil to dig (the time it takes depends on the layer). Look
-to aim; Space or G digs up or down. Find the four family moles, who then follow your path. Dig
-root cells to gather roots (up to 6), and spend a root with Shore up on a weeping wall. Each open
-leak speeds up the flood, and a leak bursts after 30 s. The badger appears after about 24 s. It
-follows open tunnels or digs straight at you, flees if the flood catches it, and comes back later.
-The water rises the whole time.
+| Mechanic | How it plays | Where |
+| --- | --- | --- |
+| **Rescue trips** (run structure) | Pip waits near the start. Each time a family member reaches the hill, the next one calls 4 s later from about 3 layers above the current water line, at the spot farthest from the hill. You make four trips down into a flood that keeps rising. Rescued moles walk your trail more slowly than you (1.8 u/s), so you escort them. | `index.ts:187` (`reveal`), `index.ts:505` |
+| **Strength and grub nests** (resource) | Digging costs strength (Dig hard costs double for 1.6× speed). Scurrying costs strength too. Below 15 % you are *tired*: digging runs at 45 % speed and you cannot scurry. Glowing grub nests (34 cells, most of them deep, near the water) give back 40 % strength and 12 % health. A marker points to the nearest nest when strength is low. | `index.ts:365`, `index.ts:394`, `index.ts:548`, `grid.ts:192` |
+| **Root plugs** (risk and reward on the existing roots) | With no leak in reach, *Shore or plug* seals the open tunnel you face with a root. The badger cannot path through a plug: it has to gnaw through (about 12 s) or dig around. A plug rammed into the badger's face dazes it for 3 s (risky, extra score). Roots are now split between leaks (the flood) and plugs (the badger). | `index.ts:318`, `badger.ts:62` |
+| **Cloudburst peak** | When the third family member is found (or at 3:50), the storm peaks for 35 s: thunder and lightning (no flash with reduced motion), heavier rain and rain sound, the flood rises faster, two walls start leaking at once, new leaks come twice as often, and the badger returns and speeds up. | `index.ts:752` |
+| **Difficulty** | `Difficulty`: Steady rain (default), Drizzle (gentle), Cloudburst (hard). Each choice changes the flood's starting speed and acceleration, leak spacing, badger speed and bite, how fast digging tires you, when the badger first arrives, and the score multiplier. Each has its own best-score key. | `index.ts:57` |
+| **Light on every action** | A pulse light flares where something happens: dig-through (warm), root (amber), grub (green-gold), shore/plug (strong amber + small shake), family found or home (gold), bite (red + shake + vignette), wall burst (cyan + shake), scurry (blue). | `index.ts:118` |
 
-- **Win**: all five moles are in the hill den.
-- **Lose**: out of breath under water, three badger bites, a family member caught by the flood, or
-  the flood reaching the turf.
+Opponents and hazards, each behaving differently: the **flood** (global, rising faster all run), **leaks**
+(local timers that burst and raise the water), the **badger** (a chaser that paths through tunnels, digs
+when it must, flees the water and gnaws plugs) and the **cloudburst** (a timed surge).
 
-## Verification (commands actually run, final source)
+Stage 1 bugs found and fixed while tuning:
+
+1. HIGH, `index.ts:505`: following family members aimed at a trail point a fixed number of points behind
+   the player. When the player stopped in the den the trail stopped growing, so followers stopped short of the
+   hill and drowned (the bot reached the den with all four found and still lost). They now walk the trail point
+   by point, and come all the way in when the player is in the den.
+2. HIGH, `index.ts:797`: after the mole was slowed, the badger (up to 2.8 u/s) outran it (2.3 u/s), so being
+   chased while digging was always fatal on Cloudburst. Its speed is now capped below the mole's.
+3. HIGH (run length): with perfect routing, a full stage-1 run took 33 to 44 s. The rescue-trip structure,
+   slower digging and walking, fewer pre-dug tunnels and a slower, accelerating flood bring it into range (below).
+
+## Verification (commands actually run, on the final source)
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Typecheck | `npx tsc --noEmit -p .` | exit 0, no errors |
-| Production build | `npm run build` | built; `dist/index.html`, one CSS file, one JS file (775 kB, 211 kB gzip) |
-| Idle loss | `node test/scratch/sim.mjs`: the real game code bundled with esbuild, a mocked kit, `update(1/20)` with no input | Steady rain: lost at 57.8 s ("The water caught you"). Cloudburst: lost at 41.5 s. Both under 120 s. |
-| Core loop | `node test/scratch/bot.mjs`: a scripted bot moves and digs toward each family member, then the hill, through `InputState` | 6 runs: 4 won ("Safe on the hill", 108–136 s), 1 lost to the badger, 1 lost when Pip drowned. Progress reached 1.00 on wins and never went down; snapshot stats are all numbers. |
-| Browser | `node test/scratch/play.mjs` (Playwright Chromium, software GL) on the built export at 1280×720 and 390×844: title, Play, hold W, Space, Shift, E | No page errors and no console errors. The only warning is three's "PCFSoftShadowMap has been removed", which comes from the kit's renderer setup. Screenshots were checked by eye: title at 390 shows title, briefing and Play on the first screen; play view shows the lit tunnel, the mole, markers and the kit HUD. |
-| Design probe | `taste.mjs --out test/scratch/taste` | **Did not run**: "page.screenshot: Timeout 30000ms exceeded". The continuously rendering WebGL page did not settle under software GL. No probe results exist. |
+| Production build | `npm run build` | built: `dist/index.html`, one CSS file, one JS file (783 kB, 214 kB gzip) |
+| Source rules (static) | `grep` over `src/game/*.ts` for page globals, refused member names, `any`, `as unknown`, `Object.keys/values/entries/assign`, `kit.owns`, `resume`, `preview`, `destination` | No hits in code. The only match is the `constructor` of the `Particles` class in `particles.ts`, which comes unchanged from the template's sample game. `items.json` is `{ "items": [] }`. |
+| Idle loss | `node test/scratch/sim.mjs idle <difficulty>`: the real game bundled with esbuild, a mocked kit, `update(1/30)` with no input | Steady: lost at 70–89 s. Drizzle: 84 s. Cloudburst: 64 s. All "The water caught you", all under 120 s. |
+| Full runs | `node test/scratch/sim.mjs bot <difficulty> 6`: a scripted bot with **perfect knowledge of the soil** routes by dig cost (avoiding flooded cells), escorts each family member to the hill, plugs when the badger is within 3 cells, and scurries when it is close. It never seeks roots or grubs and never shores leaks on purpose. | Drizzle: 5 of 6 won, at 2:27–2:52, and a smoke check on the final build won 2 of 2, at 2:22 and 2:45. Steady: 3 of 6 won, at 2:23–3:15. Cloudburst: 1 of 6 won, at 2:14. Most losses were to the badger. On every run progress never went down, and score, health and progress were always numbers. |
 
-Because software GL renders so slowly, the in-browser runs advance game time far more slowly than
-real time, so no in-browser run reached an end screen. Win and loss were checked in the Node simulation
-above, which runs the real game code. A human run takes longer than the bot's straight-line route and
-has not been timed. Making sure runs last 3 to 8 minutes is left to stage 2.
+Reading the run length: the bot knows where every cell, family member and tunnel is, and digs the cheapest
+path without turning the camera. Its winning runs, 2:14 to 3:15, are a floor. A human sees the soil only
+through the cut-away around the mole, has to aim, and can't read the soil's dig costs, so a good human run
+should be longer. I expect about 4 to 6 minutes, **but no human run was timed**. The flood
+reaches the turf at about 6:30 on Steady without leaks, so runs cannot exceed 8 minutes. Pressure rises
+throughout: the flood accelerates, leaks come more often, the badger speeds up, each caller is nearer the water
+and the drowning window shrinks, and the cloudburst is the peak.
+
+## Browser checks: not performed
+
+`test/scratch/play.mjs` (Playwright, Chromium headless shell 1260) could not start on this machine:
+`error while loading shared libraries: libglib-2.0.so.0`. Installing system libraries needs root. So:
+
+- No screenshot was taken and nothing was observed in a browser for stage 2: not the title at 390 or 1280,
+  not play, the HUD layout or the console.
+- The design probe `taste.mjs --out test/scratch/taste` was **not run**, for the same reason. In stage 1 it
+  ran and timed out on screenshots. There are no probe results.
 
 ## Better Interface review: coverage
 
-| Domain | Status | Evidence |
+Sources only, plus the HUD contract. No rendered checks.
+
+| Domain | Status | Evidence and findings |
 | --- | --- | --- |
-| Accessibility | Checked (source + screenshots) | Reduced motion turns off camera shake and the bite vignette (`index.ts:177`, `index.ts:558`, `overlay.ts:33`). Markers carry text labels, not colour alone. Input works on keyboard, mouse, touch and controller through the kit's `InputState`. Not performed: screen reader, physical touch device, native zoom. |
-| Layout | Checked | The overlay is clipped to the kit's free area (`overlay.ts:40`). Off-screen markers sit on the edge with an arrow. Overlap avoidance added (finding 3). |
-| Writing | Checked | Sentence-case, in-voice notices and end reasons. An action label was fixed (finding 4). |
-| Typography | Checked | Two label sizes (12/13 px). The kit's type scale is platform-owned. |
-| Colours | Checked (computed, not measured on screen) | Token contrast computed from hex values (see DESIGN.md). Rendered contrast over the 3D view was not measured. |
-| UI | Checked | Markers, tints and the meter and counter set are consistent. Shown on screenshots. |
-
-## Findings and fixes
-
-1. HIGH, `src/game/index.ts:292`: from behind, the mole rendered almost black because the only light
-   sat above it, on the far side from the camera (seen on the 1280 dig screenshot). Fix: the lamp now
-   follows the camera's shoulder, with a soft second light ahead of the mole. Rechecked on a new
-   screenshot: the mole and the tunnel are clearly lit.
-2. HIGH, `src/game/index.ts:513`: after climbing, the mole could rest between two layers, so a sideways
-   push met a wall it could not dig (found by the bot: stuck at 2 points). Fix: the mole settles to the
-   nearest layer, and the dig target uses that layer. Rechecked: the bot now digs its whole route.
-3. MEDIUM, `src/game/overlay.ts:57`: the "Bramble" and "Tuck" markers overlapped at the top right on
-   the 390 screenshot. Fix: markers that would collide are moved 38 px apart.
-4. LOW, `src/game/index.ts:655`: the action label "Claw" did not say what it does. Renamed to "Dig hard".
-5. LOW, `src/game/overlay.ts:44`: marker labels were 11 px on phones. Raised to 12 px.
-6. MEDIUM, `src/game/terrain.ts:91`: under bloom, the fungus glow covered a large part of the 390 view.
-   Emissive intensity halved.
-7. MEDIUM, `src/game/grid.ts:178`: a random boulder could sit right in front of the start, so the first
-   push did nothing. A soft corridor is now guaranteed.
+| Accessibility | Checked in source | Lightning, camera shake, the bite vignette and screen flashes are off with reduced motion (`index.ts:752` onward, `overlay.ts:33`). The new grub marker has a text label ("Grubs"), not colour alone. The tired state shows in the meter's label ("Strength: tired") as well as its fill. All input goes through `InputState`. Not performed: screen reader, physical touch device, native zoom. |
+| Layout | Checked in source | The new grub marker uses the same placement code, kept inside `kit.hud.layout()`'s free area. In a tight short view its label is dropped like leak labels (`overlay.ts:84`). One more kit meter (Strength) and no new counters, so the kit lays out its own pieces. |
+| Writing | Checked | Finding: the use action was labelled "Shore up" but now also plugs tunnels. Renamed to "Shore or plug" (`index.ts:894`). The objective now names who to find or lead and how many are safe ("Lead Pip up into the hill: 0 of 4 safe"). The briefing was rewritten to three sentences covering roots, plugs and grubs. Every new notice says what to do next. |
+| Typography | Checked | No new sizes: overlay labels stay at 12/13 px. The kit's type scale is platform-owned. |
+| Colours | Checked (computed, not measured) | New grub marker `#d8f59a` against the chip base `#0e0a08`: about 16:1, computed from hex. Rendered contrast over the 3D view was not measured. |
+| UI | Checked | The meters and counters follow the kit's pattern: Health, Breath, Strength, Roots, Water. Every declared action does something: Dig hard, Dig down, Dig up, Scurry, Shore or plug. |
 
 ## Open items outside `src/game` (not fixed: protected platform files)
 
-- `index.html` has a title (set at run time to "BURROW" by the kit) but no description, favicon,
-  `og:title` or `og:image`. The file is platform-owned, and the publisher replaces it.
+- `index.html` has a title (the kit sets "BURROW" at run time) but no description, favicon, `og:title` or
+  `og:image`. The file is platform-owned and the publisher replaces it.
 - The tagline on the kit's title screen uses the kit's small tracked capitals (`shell.css`).
-- The README was left as is, for the same reason. Its install, dev and build steps still apply.
+- The README is the template's. Its install, dev and build steps apply as they are.
 
 ## Completion
 
-The game is complete for stage 1, but this validation is **incomplete**: the design probe did not
-run, and the rendered checks listed above (screen reader, native zoom, physical devices, rendered
-contrast) were not performed.
+Stage 2 is implemented, typechecks, builds, and was checked in the headless simulation. This validation is
+**incomplete**: no browser or design-probe check ran on this machine, and no human playtest was timed.

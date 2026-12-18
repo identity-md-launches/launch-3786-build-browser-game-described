@@ -3,7 +3,7 @@
 // flood closes over it, it gives up and comes back later from higher ground.
 import * as THREE from 'three';
 import { animateBody, buildBadger, type Body } from './creatures';
-import { BADGER_DEN, D, DIG_TIME, GH, Grid, H, OPEN, W, type Cell } from './grid';
+import { BADGER_DEN, D, DIG_TIME, GH, Grid, H, OPEN, PLUG, W, type Cell } from './grid';
 
 export interface BadgerEvents {
   bite(fromX: number, fromY: number, fromZ: number): void;
@@ -11,6 +11,8 @@ export interface BadgerEvents {
   dug(x: number, y: number, z: number): void;
   fled(): void;
   back(): void;
+  /** Chewing at a root plug (called now and then while it gnaws). */
+  gnaw(x: number, y: number, z: number): void;
 }
 
 const STEPS: readonly Cell[] = [
@@ -55,6 +57,14 @@ export class Badger {
   }
 
   get stunned(): boolean { return this.stun > 0; }
+
+  /** Knocks the badger back on its haunches for a moment. */
+  daze(seconds: number): void { this.stun = Math.max(this.stun, seconds); }
+
+  /** True while it stands within the given distance of the centre of a cell. */
+  near(x: number, y: number, z: number, reach: number): boolean {
+    return this.active && Math.hypot(this.position.x - x - 0.5, this.position.y - y - 0.4, this.position.z - z - 0.5) < reach;
+  }
 
   private appear(grid: Grid, level: number): void {
     let at: Cell = { x: BADGER_DEN.x, y: BADGER_DEN.y, z: BADGER_DEN.z };
@@ -168,6 +178,7 @@ export class Badger {
       if (this.digNeed > 0) {
         this.dig += dt;
         if (Math.random() < dt * 8) events.dug(t.x, t.y, t.z);
+        if (grid.get(t.x, t.y, t.z) === PLUG && Math.random() < dt * 3) events.gnaw(t.x, t.y, t.z);
         moving = 0.6;
         if (this.dig >= this.digNeed) {
           if (grid.diggable(t.x, t.y, t.z)) grid.set(t.x, t.y, t.z, OPEN);
@@ -185,7 +196,7 @@ export class Badger {
     }
     if (this.stun <= 0 && near < 0.75 && !safe) {
       events.bite(this.position.x, this.position.y, this.position.z);
-      this.stun = 1.8;
+      this.stun = 2.6;
     }
     this.stride += (moving - this.stride) * Math.min(1, dt * 8);
     const g = this.model.group;

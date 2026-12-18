@@ -3,7 +3,7 @@
 // the water rises, the gurgle of the flood, and an effect for every event.
 import type { Kit } from '../platform/kit/types';
 
-export type SoundName = 'dig' | 'clay' | 'root' | 'shore' | 'leak' | 'burst' | 'find' | 'home' | 'hurt' | 'growl' | 'splash' | 'gasp' | 'scurry' | 'win' | 'lose' | 'rock';
+export type SoundName = 'dig' | 'clay' | 'root' | 'shore' | 'leak' | 'burst' | 'find' | 'home' | 'hurt' | 'growl' | 'splash' | 'gasp' | 'scurry' | 'win' | 'lose' | 'rock' | 'grub' | 'plug' | 'thunder' | 'tired' | 'gnaw' | 'call';
 
 export interface SoundState {
   /** 0..1 how close the water is below the mole (1 = at the mole). */
@@ -14,6 +14,8 @@ export interface SoundState {
   under: boolean;
   /** 0..1 how near the surface the mole is. */
   surface: number;
+  /** 0..1 how hard the cloudburst is raining. Optional. */
+  storm?: number;
 }
 
 export interface Sound {
@@ -173,6 +175,33 @@ export function createSound(kit: Kit): Sound {
         case 'scurry':
           noise(t, 'bandpass', 600, 0.2, 0.25, 3);
           break;
+        case 'grub':
+          tone(t, 'sine', 300, 0.16, 0.18, 1.8);
+          tone(t + 0.08, 'triangle', 660, 0.12, 0.25, 1.2);
+          noise(t, 'bandpass', 1800, 0.08, 0.1, 0.5);
+          break;
+        case 'plug':
+          tone(t, 'sine', 120, 0.45, 0.35, 0.55);
+          noise(t, 'lowpass', 1200, 0.3, 0.3, 0.3);
+          tone(t + 0.06, 'square', 220, 0.05, 0.2, 0.7);
+          tone(t + 0.14, 'triangle', 262, 0.1, 0.35);
+          break;
+        case 'thunder':
+          noise(t, 'lowpass', 900, 0.7, 2.6, 0.08);
+          noise(t + 0.12, 'lowpass', 400, 0.5, 3.2, 0.2);
+          tone(t, 'sine', 42, 0.5, 2.4, 0.6);
+          break;
+        case 'tired':
+          tone(t, 'sine', 330, 0.1, 0.4, 0.6);
+          noise(t, 'bandpass', 900, 0.08, 0.4, 0.5);
+          break;
+        case 'gnaw':
+          noise(t, 'bandpass', 520 + Math.random() * 200, 0.16, 0.12, 0.5);
+          tone(t, 'sawtooth', 95, 0.06, 0.12, 0.8);
+          break;
+        case 'call':
+          [880, 990, 880, 1175].forEach((f, i) => tone(t + i * 0.11, 'sine', f, 0.12, 0.12, 1.15));
+          break;
         case 'win':
           [392, 494, 587, 784, 988].forEach((f, i) => tone(t + i * 0.13, 'triangle', f, 0.22, 0.9));
           break;
@@ -185,7 +214,7 @@ export function createSound(kit: Kit): Sound {
     update(dt: number, s: SoundState) {
       const t = ctx.currentTime;
       const smooth = 0.25;
-      rain.gain.gain.setTargetAtTime(0.025 + s.surface * 0.12, t, smooth);
+      rain.gain.gain.setTargetAtTime((0.025 + s.surface * 0.12) * (1 + (s.storm ?? 0) * 1.6), t, smooth);
       rain.filter.frequency.setTargetAtTime(s.under ? 500 : 1400 + s.surface * 1600, t, smooth);
       rumble.gain.gain.setTargetAtTime(0.18 + s.flood * 0.25, t, smooth);
       gurgle.gain.gain.setTargetAtTime(s.under ? 0.35 : s.flood * 0.22, t, smooth);

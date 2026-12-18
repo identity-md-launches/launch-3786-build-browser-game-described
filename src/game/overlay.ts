@@ -8,11 +8,11 @@ import { hudRoom, keepClear } from './hudroom';
 
 export interface Marker {
   at: THREE.Vector3;
-  kind: 'family' | 'hill' | 'leak';
+  kind: 'family' | 'hill' | 'leak' | 'grub';
   label: string;
 }
 
-const COLOURS: Record<string, string> = { family: '#ffcf8a', hill: '#f6e27a', leak: '#7fd8ff' };
+const COLOURS: Record<string, string> = { family: '#ffcf8a', hill: '#f6e27a', leak: '#7fd8ff', grub: '#d8f59a' };
 const projected = new THREE.Vector3();
 
 export function drawOverlay(kit: Kit, camera: THREE.PerspectiveCamera, markers: Marker[], hurt: number, under: number): void {
@@ -63,7 +63,7 @@ export function drawOverlay(kit: Kit, camera: THREE.PerspectiveCamera, markers: 
     g.lineWidth = 2;
     g.strokeStyle = colour;
     g.fillStyle = 'rgba(14,10,8,0.55)';
-    const r = m.kind === 'leak' ? 7 : 9;
+    const r = m.kind === 'leak' || m.kind === 'grub' ? 7 : 9;
     g.beginPath();
     g.arc(cx, cy, r, 0, Math.PI * 2);
     g.fill();
@@ -81,7 +81,7 @@ export function drawOverlay(kit: Kit, camera: THREE.PerspectiveCamera, markers: 
       g.arc(cx, cy, 3, 0, Math.PI * 2);
       g.fill();
     }
-    if (m.label && !(room.tight && m.kind === 'leak')) {
+    if (m.label && !(room.tight && (m.kind === 'leak' || m.kind === 'grub'))) {
       g.fillStyle = 'rgba(14,10,8,0.6)';
       const w = g.measureText(m.label).width + 10;
       g.fillRect(cx - w / 2, cy + r + 3, w, small ? 15 : 18);

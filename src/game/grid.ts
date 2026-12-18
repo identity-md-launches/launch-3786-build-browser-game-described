@@ -19,20 +19,24 @@ export const ROCK = 6;
 export const ROOT = 7;
 export const BRACED = 8;
 export const SKY = 9;
+/** A tunnel the mole has plugged with a root. The badger has to gnaw through it. */
+export const PLUG = 10;
+/** A nest of fat grubs: digging it gives back strength. */
+export const GRUB = 11;
 
 /** Seconds of digging to clear one cell of each kind, by the mole. Infinity cannot be dug. */
-export const DIG_TIME: readonly number[] = [0, 0.45, 0.42, 0.55, 1.05, 0.3, Infinity, 0.7, Infinity, Infinity];
+export const DIG_TIME: readonly number[] = [0, 0.82, 0.8, 1.05, 1.9, 0.55, Infinity, 1.2, Infinity, Infinity, 3.8, 0.6];
 
-export const NAMES: readonly string[] = ['tunnel', 'turf', 'topsoil', 'loam', 'clay', 'gravel', 'bedrock', 'root', 'braced root', 'sky'];
+export const NAMES: readonly string[] = ['tunnel', 'turf', 'topsoil', 'loam', 'clay', 'gravel', 'bedrock', 'root', 'braced root', 'sky', 'root plug', 'grub nest'];
 
 export interface Cell { x: number; y: number; z: number }
 
 /** The hill's den: the goal. Its footprint centre in cells. */
 export const HILL = { x: W - 4, z: D - 4 };
 export const START: Cell = { x: 3, y: 2, z: 3 };
-/** Where the four other moles wait. */
+/** Where the four other moles start. Only the first waits there; the others are placed when they call. */
 export const FAMILY: readonly Cell[] = [
-  { x: W - 5, y: 4, z: 4 },
+  { x: 9, y: 3, z: 7 },
   { x: 4, y: 7, z: D - 5 },
   { x: 12, y: 9, z: 9 },
   { x: W - 4, y: 11, z: 9 },
@@ -159,7 +163,7 @@ export class Grid {
     const carve = (x: number, y: number, z: number) => {
       if (this.inside(x, y, z) && y > 0 && y < H - 1) this.cells[this.index(x, y, z)] = OPEN;
     };
-    for (let i = 0; i < 7; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       let x = Math.floor(r() * W);
       let z = Math.floor(r() * D);
       let y = 2 + Math.floor(r() * 10);
@@ -180,10 +184,22 @@ export class Grid {
       if (this.get(x, y, START.z) === ROCK) this.cells[this.index(x, y, START.z)] = CLAY;
     }
     room(START, 1);
-    for (const f of FAMILY) room(f, 1);
+    // Only the first of the family waits in a known chamber; the others call out later, from wherever the flood has driven them.
+    room(FAMILY[0], 1);
     room(BADGER_DEN, 1);
     // A short lead out of the start chamber, so the first move is obvious.
     for (let x = START.x + 2; x < START.x + 5; x += 1) carve(x, START.y, START.z);
+    // Grub nests, more of them deep down where the water comes first: strength costs risk.
+    for (let i = 0; i < 34; i += 1) {
+      const x = Math.floor(r() * W);
+      const z = Math.floor(r() * D);
+      const y = 1 + Math.floor(Math.pow(r(), 1.6) * 12);
+      const k = this.get(x, y, z);
+      if (k !== OPEN && k !== ROCK && k !== SKY && k !== GRASS && y < H - 2) this.cells[this.index(x, y, z)] = GRUB;
+    }
+    // The first lessons lie on the lead out of the start: a root, then a grub nest.
+    this.cells[this.index(START.x + 5, START.y, START.z)] = ROOT;
+    this.cells[this.index(START.x + 8, START.y, START.z)] = GRUB;
     // The den in the hill: open above the turf, the turf under it left for the mole to break.
     for (let y = H; y < GH; y += 1) for (let z = HILL.z - 1; z <= HILL.z + 1; z += 1) for (let x = HILL.x - 1; x <= HILL.x + 1; x += 1) {
       this.cells[this.index(x, y, z)] = y === GH - 1 ? SKY : OPEN;
