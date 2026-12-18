@@ -23,7 +23,7 @@
 - **Effects on events**: new particles for a leak opening, a root gathered, a family member calling, the badger
   fleeing, a loss, and sweat when tired.
 - **Rules**: the `Particles` class no longer declares `constructor` (refused name). It uses field initialisers and
-  `reserve()`. Difficulty labels are now Steady / Easy / Hard (see the findings below).
+  `reserve()`. Difficulty labels were Steady / Easy / Hard (see the findings below); the revision renamed Steady to Normal.
 
 ## Checks actually run
 
@@ -63,3 +63,32 @@ the 390-wide title screenshot above covers its first-screen check. **There are n
 - The kit's tagline style uses small tracked capitals (`shell.css`).
 - Remaining look note: fungus beside the camera (not between the camera and the mole) can still bloom at the edge
   of the view in tight tunnels.
+
+## Revision: reviewer findings (round 2)
+
+Changed only `src/game/index.ts`, `src/game/badger.ts`, the rebuilt `dist/`, `DESIGN.md` (difficulty labels and objective
+text) and this section. Answers are in `.imd-responses.json`.
+
+| Finding | Reproduced? | Change |
+| --- | --- | --- |
+| Shoring an already dug-out leak braces open tunnel, mole entombed (high) | Yes, headless, on the old `HEAD` source: mole standing in the dug leak cell, `shore()` set it to BRACED (kind 8) and spent a root | The leak loop drops any leak whose wall is no longer solid. A wall dug out by the mole or the badger gives way and lets the water in (+0.35, burst sound, notice "The weeping wall gave way."). `shore()` only considers leaks whose cell is still a diggable solid, and refuses if the mole, a follower or the badger is in the cell |
+| Dazing the badger spends a root without placing a plug | Yes, by reading `plug()` | The plug always goes in. If the badger's body is in the cell, it is dazed, the root is kept and the notice says "Plug it now". New `Badger.giveWay()` clears its move into a cell that is being plugged, so it never walks into the plug |
+| Objective said "of 4 safe", end screen "of 5" | Yes | The objective counts out of 5, the player included once in the den (`homeCount()`) |
+| Best score never shown | No: the kit's end screen already shows Score and Best (`src/platform/kit/kit.ts:523-524`), and results are capped at six lines, all in use | None |
+| Difficulty read Steady, Easy, Hard | Yes | Steady renamed Normal (still the default, id `steady` unchanged) |
+| Composer targets multiplied by the pixel ratio twice | Yes, by reading `EffectComposer.js:61, 317-330` | `composer.setPixelRatio(1)` right after construction; it is then sized from `getDrawingBufferSize()` only |
+| A repeated short notice is swallowed forever | Yes | `say()` drops a repeat only while the same line is still on screen |
+| Restart after drowning plays a gasp and blue tint | Yes, by reading `start()` | `start()` resets `wasUnder` and `underTint` |
+
+Checks run after the change:
+
+- `npx tsc --noEmit -p .`: exit 0. `npm run build`: `dist/index.html`, CSS 10.64 kB, JS 795.00 kB (217.95 kB gzip).
+- Headless test (`test/scratch/t.mjs`, the real `src/game` bundled with esbuild, a stubbed kit, a test hook added only in
+  the scratch copy): 13 of 13 checks pass. They cover a dug leak cell that is not braced and costs no root, the leak
+  dropped with the water rising 0.351, a valid leak still shored, a plug with a dazed badger next door placed and the
+  badger giving way, a dazed badger inside the cell leaving the root, a repeat notice shown again after 3.3 s,
+  `wasUnder` reset on restart, and choices "Normal, Easy, Hard". The same test against the old source failed the
+  bracing check (kind 8, root spent).
+- Not done in this revision: no browser render or playthrough, so no new screenshots, frame-rate or layout
+  measurements. The visual and layout results above are from the earlier round. The changed objective strings
+  are the same length as before ("of 4" became "of 5").

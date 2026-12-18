@@ -172,6 +172,7 @@ function setup(kit: Kit): Game {
   let warned = 0;
   let inDen = false;
   let lastSaid = '';
+  let lastSaidUntil = 0;
   let tune: Tuning = TUNING.steady;
   let strength = 1;
   let grubs = 0;
@@ -221,8 +222,10 @@ function setup(kit: Kit): Game {
   };
   const homeCount = (): number => kin.filter((k) => k.state === 'home').length + (inDen ? 1 : 0);
   const say = (text: string, seconds: number) => {
-    if (text === lastSaid && seconds < 4) return;
+    // Only drop a repeat while the same line is still on screen.
+    if (text === lastSaid && seconds < 4 && time < lastSaidUntil) return;
     lastSaid = text;
+    lastSaidUntil = time + seconds;
     kit.hud.say(text, seconds);
   };
 
@@ -314,12 +317,16 @@ function setup(kit: Kit): Game {
     let best = -1;
     let bestD = SHORE_REACH;
     leaks.forEach((l, i) => {
+      if (!grid.diggable(l.x, l.y, l.z) || grid.isOpen(l.x, l.y, l.z)) return;
       const d = Math.hypot(l.x + 0.5 - pos.x, l.y + 0.5 - pos.y, l.z + 0.5 - pos.z);
       if (d < bestD) { bestD = d; best = i; }
     });
     if (best < 0) { plug(); return; }
     if (roots <= 0) { say('You need a root. Dig through the pale root cells.', 3); sound.play('rock'); return; }
     const l = leaks[best];
+    // Never brace a cell with a body in it.
+    const inside = (p: THREE.Vector3): boolean => Math.floor(p.x) === l.x && Math.floor(p.y) === l.y && Math.floor(p.z) === l.z;
+    if (inside(pos) || kin.some((k) => k.state === 'following' && inside(k.pos)) || badger.occupies(l.x, l.y, l.z)) { say('Something is in the way of that wall.', 2); sound.play('rock'); return; }
     leaks.splice(best, 1);
     roots -= 1;
     shored += 1;
@@ -349,23 +356,32 @@ function setup(kit: Kit): Game {
     if (kin.some((k) => k.state === 'following' && k.pos.distanceTo(centre) < 0.8)) { say('Family is in the way.', 2); return; }
     let dazed = false;
     if (badger.near(c.x, c.y, c.z, 0.9)) {
-      // Rammed in the badger's face: it reels back and the plug still goes in. Risky, and worth it.
+      // Rammed in the badger's face: it reels back and the plug goes in. Risky, and worth it.
       badger.daze(3);
       dazed = true;
       score += Math.round(60 * pace);
+      if (badger.occupies(c.x, c.y, c.z)) {
+        // Its body fills the cell: the root is not spent, so plug it the moment it backs off.
+        sound.play('plug');
+        particles.burst(centre.x, centre.y, centre.z, 20, 2.4, 0.7, 0.16, 1.1, 0.75, 0.4, -4);
+        flash(0xffb060, 8, centre.x, centre.y + 0.2, centre.z);
+        say('Root to the snout! The badger reels back. Plug it now.', 2.5);
+        return;
+      }
     }
     roots -= 1;
     plugs += 1;
     score += Math.round(20 * pace);
-    if (!dazed) grid.set(c.x, c.y, c.z, PLUG);
+    badger.giveWay(c.x, c.y, c.z);
+    grid.set(c.x, c.y, c.z, PLUG);
     sound.play('plug');
     particles.burst(centre.x, centre.y, centre.z, 30, 2.8, 0.7, 0.18, 1.1, 0.75, 0.4, -4);
     flash(0xffb060, 11, centre.x, centre.y + 0.2, centre.z);
     if (!kit.reducedMotion) shake = Math.max(shake, 0.08);
-    if (dazed) say('Root to the snout! The badger reels back.', 2.5);
+    if (dazed) say(`Root to the snout! The badger reels back behind your plug. ${roots} root${roots === 1 ? '' : 's'} left.`, 2.5);
     else if (firstPlug) say(`Tunnel plugged. The badger must gnaw through or dig around. ${roots} root${roots === 1 ? '' : 's'} left.`, 4);
     else say(`Tunnel plugged. ${roots} root${roots === 1 ? '' : 's'} left.`, 2.5);
-    if (!dazed) firstPlug = false;
+    firstPlug = false;
   };
 
   const finishDig = (x: number, y: number, z: number, kind: number) => {
@@ -590,14 +606,14 @@ function setup(kit: Kit): Game {
   };
 
   const hudUpdate = () => {
-    const n = safe();
+    const n = homeCount();
     const waiting = kin.find((k) => k.state === 'waiting');
     const following = kin.filter((k) => k.state === 'following').map((k) => k.name);
     const goal = following.length
-      ? `Lead ${following.join(' and ')} up into the hill: ${n} of 4 safe`
+      ? `Lead ${following.join(' and ')} up into the hill: ${n} of 5 safe`
       : waiting
-        ? `Find ${waiting.name}${waiting.home.y <= START.y + 2 ? ' in the deep tunnels' : ' before the water does'}: ${n} of 4 safe`
-        : n < 4 ? `Listen for your family: ${n} of 4 safe` : 'Everyone is safe on the hill';
+        ? `Find ${waiting.name}${waiting.home.y <= START.y + 2 ? ' in the deep tunnels' : ' before the water does'}: ${n} of 5 safe`
+        : safe() < 4 ? `Listen for your family: ${n} of 5 safe` : 'Everyone is safe on the hill';
     kit.hud.objective(surge > 0 ? `Cloudburst! ${goal}` : goal);
     kit.hud.meter('health', 'Health', health);
     kit.hud.meter('breath', 'Breath', breath);
@@ -617,6 +633,8 @@ function setup(kit: Kit): Game {
     if (!composer) {
       const target = new THREE.WebGLRenderTarget(sized.x, sized.y, { type: THREE.HalfFloatType, samples: kit.quality === 'high' ? 4 : 0 });
       composer = new EffectComposer(renderer, target);
+      // sized is already the drawing buffer: the composer must not multiply it by the pixel ratio again.
+      composer.setPixelRatio(1);
       composer.addPass(new RenderPass(scene, camera));
       composer.addPass(new UnrealBloomPass(new THREE.Vector2(sized.x / 2, sized.y / 2), 0.55, 0.6, 0.85));
       composer.addPass(new OutputPass());
@@ -660,7 +678,8 @@ function setup(kit: Kit): Game {
       roots = 0; dug = 0; shored = 0; scurry = 0; scurryCharge = 1; digCell = -1;
       strength = 1; grubs = 0; plugs = 0; wasTired = false; surge = 0; surged = false; badgerWoken = false; firstPlug = true;
       grubHint = null; grubScan = 0; stepIn = 0; sweatIn = 0; celebrate = 0; pulseLevel = 0; bolt = 0; boltIn = 0;
-      leakIn = 32 * tune.leakGap; hurt = 0; shake = 0; over = false; started = true; inDen = false; warned = 0; lastSaid = '';
+      leakIn = 32 * tune.leakGap; hurt = 0; shake = 0; over = false; started = true; inDen = false; warned = 0; lastSaid = ''; lastSaidUntil = 0;
+      wasUnder = false; underTint = 0;
       badger.reset(tune.badgerAt);
       badger.speed = 1.3 * tune.badgerSpeed;
       particles.clear();
@@ -811,6 +830,19 @@ function setup(kit: Kit): Game {
         const l = leaks[i];
         l.age += dt;
         if (l.y < level - 0.5) { leaks.splice(i, 1); continue; }
+        // Its wall was dug away (by the mole or the badger): the water breaks through at once.
+        const opened = grid.isOpen(l.x, l.y, l.z);
+        if (opened || !grid.diggable(l.x, l.y, l.z)) {
+          leaks.splice(i, 1);
+          if (!opened) continue;
+          level = Math.min(H + 0.2, level + 0.35);
+          sound.play('burst');
+          flash(0x6fd8ff, 10, l.x + 0.5, l.y + 0.5, l.z + 0.5);
+          particles.burst(l.x + 0.5, l.y + 0.5, l.z + 0.5, 50, 4, 1, 0.2, 0.5, 0.9, 1.3, -6);
+          if (!kit.reducedMotion) shake = Math.max(shake, 0.3);
+          say('The weeping wall gave way. The water is rising faster.', 3.5);
+          continue;
+        }
         if (l.age > LEAK_BURST) {
           leaks.splice(i, 1);
           grid.set(l.x, l.y, l.z, OPEN);
@@ -937,7 +969,7 @@ export const gameDefinition: GameDefinition = {
   theme: { accent: '#f2b766', ink: '#f4ead9', surface: '#17110c' },
   actions: { use: 'Shore or plug', dash: 'Scurry', jump: 'Dig up', secondary: 'Dig down', primary: 'Dig hard' },
   options: [
-    { id: 'rain', label: 'Difficulty', choices: [{ id: 'steady', label: 'Steady' }, { id: 'drizzle', label: 'Easy' }, { id: 'storm', label: 'Hard' }] },
+    { id: 'rain', label: 'Difficulty', choices: [{ id: 'steady', label: 'Normal' }, { id: 'drizzle', label: 'Easy' }, { id: 'storm', label: 'Hard' }] },
   ],
   setup,
 };

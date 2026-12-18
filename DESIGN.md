@@ -55,10 +55,11 @@ below ground and to flood water `#0f3442` when the camera is under the water lin
 
 ## Components
 
-- **Title**: title "BURROW", tagline, a three-sentence briefing, one option (Difficulty: Steady / Easy /
-  Hard; short labels so the three fit on one line at 390 wide), and Play. The kit draws these from `gameDefinition`.
-- **HUD (kit)**: the objective names the current task and the count ("Find Pip in the deep tunnels: 0 of 4
-  safe", "Lead Bramble up into the hill: 1 of 4 safe", "Listen for your family: 2 of 4 safe"), prefixed
+- **Title**: title "BURROW", tagline, a three-sentence briefing, one option (Difficulty: Normal / Easy /
+  Hard, Normal first because the kit makes the first choice the default; short labels so the three fit on one line at 390 wide), and Play. The kit draws these from `gameDefinition`.
+- **HUD (kit)**: the objective names the current task and the count out of five moles, the player
+  included once in the den ("Find Pip in the deep tunnels: 0 of 5 safe", "Lead Bramble up into the hill: 1 of 5
+  safe", "Listen for your family: 3 of 5 safe"), the same total as the end screen's "Family on the hill: N of 5", prefixed
   "Cloudburst!" during the peak. Health, Breath and Strength meters; the Strength label becomes
   "Strength: tired" below 15 %. Roots (`n/6`) and Water (distance below the mole, or "over you") counters,
   and short notices that say what to do next.

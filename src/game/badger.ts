@@ -61,6 +61,19 @@ export class Badger {
   /** Knocks the badger back on its haunches for a moment. */
   daze(seconds: number): void { this.stun = Math.max(this.stun, seconds); }
 
+  /** True while its body is in the cell or on its way into it, so the cell cannot be filled. */
+  occupies(x: number, y: number, z: number): boolean {
+    if (!this.active) return false;
+    const inCell = (c: Cell | null): boolean => !!c && c.x === x && c.y === y && c.z === z;
+    return inCell(this.cell) || (Math.floor(this.position.x) === x && Math.floor(this.position.y) === y && Math.floor(this.position.z) === z);
+  }
+
+  /** The cell is being filled: if it was heading into it, stop and choose again (dig or go round). */
+  giveWay(x: number, y: number, z: number): void {
+    const t = this.target;
+    if (t && t.x === x && t.y === y && t.z === z) { this.target = null; this.digNeed = 0; }
+  }
+
   /** True while it stands within the given distance of the centre of a cell. */
   near(x: number, y: number, z: number, reach: number): boolean {
     return this.active && Math.hypot(this.position.x - x - 0.5, this.position.y - y - 0.4, this.position.z - z - 0.5) < reach;
